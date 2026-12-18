@@ -193,7 +193,7 @@ export function ManagerPage({ token, t }) {
       return
     }
     if (file.size > MAX_VIDEO_SIZE) {
-      setError(`Video must be ${Math.round(MAX_VIDEO_SIZE / (1024 * 1024 * 1024))} GB or smaller.`)
+      setError(`Video must be ${Math.round(MAX_VIDEO_SIZE / (3072 * 3072 * 3072))} GB or smaller.`)
       return
     }
     setUploadingVideo(true)
