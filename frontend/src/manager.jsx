@@ -5,7 +5,7 @@ const money = (amount, currency = 'USD') => {
   const value = Number(amount || 0)
   return currency === 'RWF'
     ? `${Math.round(value).toLocaleString()} RWF`
-    : `$${value.toFixed(2)}`
+    : `$${Number.isInteger(value) ? value.toFixed(0) : value.toFixed(2)}`
 }
 
 const api = async (path, options = {}, token) => {
@@ -53,6 +53,7 @@ export function ManagerPage({ token, t }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [userSearch, setUserSearch] = useState('')
+  const [imageViewer, setImageViewer] = useState(null)
 
   const load = async () => {
     setError('')
@@ -267,13 +268,13 @@ export function ManagerPage({ token, t }) {
               <div className="admin-product manager-product" key={product.id}>
                 <div className="admin-product-image">
                   {product.image
-                    ? <img src={product.image} alt={`${product.name} preview`} />
+                    ? <img src={product.image} alt={`${product.name} preview`} onClick={() => setImageViewer(product.image)} style={{cursor: 'zoom-in'}} />
                     : <span className="photo-placeholder" aria-hidden="true">▣</span>}
                   <small className={product.inStock ? 'stock' : 'stock unavailable'}>{product.inStock ? t('In stock') : t('Out of stock')}</small>
                 </div>
                 <label className="field-label">{t('Product name')}<input value={product.name} onChange={(event) => updateProduct(product.id, { name: event.target.value })} /></label>
                 <div className="manager-price-row">
-                  <label className="field-label">{t('Price')}<input type="number" min="0" step="0.01" value={product.price} onChange={(event) => updateProduct(product.id, { price: Number(event.target.value) })} /></label>
+                  <label className="field-label">{t('Price')}<input type="number" min="0" step="1" value={product.price} onBlur={(event) => updateProduct(product.id, { price: Number(event.target.value) })} style={{width: '120px'}} /></label>
                   <label className="field-label">{t('Currency')}
                     <select value={product.currency || store?.defaultCurrency || 'USD'} onChange={(event) => updateProduct(product.id, { currency: event.target.value })}>
                       <option value="USD">USD — Dollar</option>
@@ -397,6 +398,12 @@ export function ManagerPage({ token, t }) {
           ) : <div className="empty-state"><h2>{t('No videos yet')}</h2><p>{t('Upload a video to show it to every customer on the home page.')}</p></div>}
           <p className="manager-hint"><small>{t('Videos are stored with the store data and are public to all signed-in and visiting customers.')}</small></p>
         </section>
+      )}
+
+      {imageViewer && (
+        <div className="image-viewer-overlay" onClick={() => setImageViewer(null)} role="dialog" aria-modal="true" aria-label={t('Product image')}>
+          <img src={imageViewer} alt="" onClick={(e) => e.stopPropagation()} />
+        </div>
       )}
     </main>
   )

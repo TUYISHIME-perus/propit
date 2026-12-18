@@ -182,6 +182,7 @@ function App() {
   const [userSearch, setUserSearch] = useState('')
   const [uploadList, setUploadList] = useState([])
   const [viewedUpload, setViewedUpload] = useState(null)
+  const [viewedProductImage, setViewedProductImage] = useState(null)
   const [uploadBusy, setUploadBusy] = useState(false)
   const [deletingUploadId, setDeletingUploadId] = useState('')
   const [adminOrderSearch, setAdminOrderSearch] = useState('')
@@ -195,7 +196,6 @@ function App() {
   const [replyingTo, setReplyingTo] = useState(null)
   const [actingMessageId, setActingMessageId] = useState('')
   const [homePhotoIndex, setHomePhotoIndex] = useState(0)
-  const [heroHovered, setHeroHovered] = useState(false)
   const [agentEnabled] = useState(() => new URLSearchParams(window.location.search).has('agent'))
   const [addingHomePhoto, setAddingHomePhoto] = useState(false)
   const [photoDragActive, setPhotoDragActive] = useState(false)
@@ -261,12 +261,34 @@ function App() {
 
   useEffect(() => {
     const count = store?.homePhotos?.length || 0
-    if (count < 2 || heroHovered) return undefined
+    if (count < 2) return undefined
+
     const timer = window.setInterval(() => {
       setHomePhotoIndex((current) => (current + 1) % count)
-    }, 5000)
+    }, 4000)
     return () => window.clearInterval(timer)
-  }, [store?.homePhotos?.length, heroHovered])
+  }, [store?.homePhotos?.length])
+
+  useEffect(() => {
+    if (!viewedProductImage) return undefined
+    const handleViewerKeys = (event) => {
+      if (event.key === 'Escape') {
+        setViewedProductImage(null)
+      } else if (event.key === 'ArrowRight' && viewedProductImage.items.length > 1) {
+        setViewedProductImage((current) => ({
+          ...current,
+          activeIndex: (current.activeIndex + 1) % current.items.length,
+        }))
+      } else if (event.key === 'ArrowLeft' && viewedProductImage.items.length > 1) {
+        setViewedProductImage((current) => ({
+          ...current,
+          activeIndex: (current.activeIndex - 1 + current.items.length) % current.items.length,
+        }))
+      }
+    }
+    window.addEventListener('keydown', handleViewerKeys)
+    return () => window.removeEventListener('keydown', handleViewerKeys)
+  }, [viewedProductImage])
 
   useEffect(() => {
     try {
@@ -1220,17 +1242,32 @@ const viewUpload = async (upload) => {
     }
   }
 
+  const openProductImage = (product, index) => {
+    const isShoe = (item) => /\b(?:shoe|shoes|footwear|sneaker|sneakers)\b/i.test(`${item.category || ''} ${item.name || ''}`)
+    const galleryProducts = isShoe(product) ? products.filter(isShoe) : [product]
+    const gallery = galleryProducts.map((item) => {
+      const productIndex = products.findIndex((candidate) => candidate.id === item.id)
+      return {
+        src: item.image || productArt[(productIndex < 0 ? index : productIndex) % productArt.length],
+        name: item.name,
+      }
+    })
+    setViewedProductImage({
+      items: gallery,
+      activeIndex: Math.max(0, galleryProducts.findIndex((item) => item.id === product.id)),
+    })
+  }
+
   const renderProduct = (product, index) => (
     <article className="product-card" key={product.id}>
-      <button className="product-image" type="button" disabled={!product.inStock} onClick={() => addToCart(product)} aria-label={`Add ${product.name} to cart`}>
-        <img src={product.image || productArt[index % productArt.length]} alt={product.name} />
+      <button className="product-image" type="button" onClick={() => openProductImage(product, index)} aria-label={`View ${product.name} image`}>
+        <img className="product-image-photo" src={product.image || productArt[index % productArt.length]} alt="" aria-hidden="true" />
       </button>
       <div className="product-info">
         <span className="product-category">{product.category}</span>
         <h3>{product.name}</h3>
         {product.description && <p className="product-description">{product.description}</p>}
-        {product.color && <span className="product-color" title={`Color ${product.color}`}><span className="color-swatch" style={{ backgroundColor: product.color }} aria-hidden="true" />{product.color.toUpperCase()}</span>}
-        <div className="rating" aria-label="Rated 4.5 out of 5">★★★★<span>★</span> <small>({12 + index * 7})</small></div>
+        {product.color && <span className="product-color" aria-label={`Product color: ${product.color}`}><span className="color-swatch" style={{ backgroundColor: product.color }} aria-hidden="true" /></span>}
         <p className="product-price">{money(product.price, productCurrency(product))}</p>
         <p className={product.inStock ? 'stock' : 'stock unavailable'}>
           {product.inStock ? t('In stock') : t('Out of stock')}
@@ -1247,41 +1284,65 @@ const viewUpload = async (upload) => {
 
   const renderCatalog = () => (
     <>
-      <section className="hero">
-        <div className="hero-copy">
-          <span className="eyebrow">{t('THE EVERYDAY SHOP')}</span>
-          <h1>{t('Find something')}<br />{t('you\u2019ll love.')}</h1>
-          <p>{t('Thoughtful picks for your home, wardrobe, and everyday adventures.')}</p>
-          <button type="button" className="button button-yellow" onClick={() => document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' })}>
-            {t('Explore the collection')}
-          </button>
-        </div>
+      <section className={homePhotos.length ? 'hero hero-with-photos' : 'hero'} style={{ position: 'relative', minHeight: '500px', display: 'flex', alignItems: 'center', padding: '0 40px', overflow: 'hidden', width: '100%' }}>
         {homePhotos.length ? (
-          <div className="hero-art hero-photos" onMouseEnter={() => setHeroHovered(true)} onMouseLeave={() => setHeroHovered(false)}>
-            <div className="hero-slider">
-              <div className="hero-slider-track" style={{ transform: `translate3d(${-((homePhotoIndex % homePhotos.length + homePhotos.length) % homePhotos.length) * 100}%, 0, 0)` }}>
+          <div className="hero-background">
+            <div className="hero-slider" role="region" aria-label={t('Featured photos')} aria-roledescription="carousel" style={{ overflow: 'hidden', position: 'relative', width: '100%', height: '100%' }}>
+              <div className="hero-slider-track" style={{
+                display: 'flex',
+                transform: `translate3d(${-((homePhotoIndex % homePhotos.length + homePhotos.length) % homePhotos.length) * 100}%, 0, 0)`,
+                transition: 'transform 600ms cubic-bezier(0.25, 0.46, 0.45, 0.94)',
+                height: '100%'
+              }}>
                 {homePhotos.map((photo, index) => (
-                  <div className="hero-slide" key={photo}>
-                    <img src={photo} alt={`Featured photo ${index + 1}`} />
+                  <div className="hero-slide" key={`${photo}-${index}`} style={{ width: '100%', flexShrink: 0, height: '100%' }}>
+                    <img className="hero-slide-backdrop" src={photo} alt="" aria-hidden="true" loading="eager" />
+                    <img className="hero-slide-photo" src={photo} alt={`Featured photo ${index + 1}`} loading="eager" />
                   </div>
                 ))}
               </div>
               {homePhotos.length > 1 && (
                 <>
-                  <button className="hero-slider-arrow hero-slider-prev" type="button" aria-label={t('Previous photo')} onClick={() => setHomePhotoIndex((current) => (current - 1 + homePhotos.length) % homePhotos.length)}>‹</button>
-                  <button className="hero-slider-arrow hero-slider-next" type="button" aria-label={t('Next photo')} onClick={() => setHomePhotoIndex((current) => (current + 1) % homePhotos.length)}>›</button>
+                  <button className="hero-slider-arrow hero-slider-prev" type="button" aria-label={t('Previous photo')} onClick={() => setHomePhotoIndex((current) => (current - 1 + homePhotos.length) % homePhotos.length)} style={{ position: 'absolute', top: '50%', left: '20px', transform: 'translateY(-50%)', zIndex: 10, background: 'rgba(255,255,255,0.9)', border: 'none', borderRadius: '50%', width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 8px rgba(0,0,0,0.15)' }}>
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                  </button>
+                  <button className="hero-slider-arrow hero-slider-next" type="button" aria-label={t('Next photo')} onClick={() => setHomePhotoIndex((current) => (current + 1) % homePhotos.length)} style={{ position: 'absolute', top: '50%', right: '20px', transform: 'translateY(-50%)', zIndex: 10, background: 'rgba(255,255,255,0.9)', border: 'none', borderRadius: '50%', width: '44px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 8px rgba(0,0,0,0.15)' }}>
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                  </button>
                 </>
               )}
               {homePhotos.length > 1 && (
-                <div className="hero-dots">
+                <div className="hero-dots" role="tablist" aria-label={t('Photo navigation')} style={{ position: 'absolute', bottom: '24px', left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: '8px', zIndex: 10 }}>
                   {homePhotos.map((photo, index) => (
-                    <button type="button" key={index} className={index === homePhotoIndex % homePhotos.length ? 'hero-dot selected' : 'hero-dot'} aria-label={`Show photo ${index + 1}`} onClick={() => setHomePhotoIndex(index)} />
+                    <button type="button"
+                            key={index}
+                            role="tab"
+                            aria-selected={index === homePhotoIndex % homePhotos.length}
+                            aria-label={`${t('Show photo')} ${index + 1}`}
+                            className={index === homePhotoIndex % homePhotos.length ? 'hero-dot selected' : 'hero-dot'}
+                            onClick={() => setHomePhotoIndex(index)}
+                            style={{ width: '10px', height: '10px', borderRadius: '50%', border: 'none', background: index === homePhotoIndex % homePhotos.length ? '#fff' : 'rgba(255,255,255,0.6)', cursor: 'pointer', transition: 'background 0.2s' }} />
                   ))}
                 </div>
               )}
             </div>
+            <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0) 60%)', zIndex: 1 }} />
           </div>
-        ) : <div className="hero-art" aria-hidden="true"><img src={hoodie} alt="" /><img src={lamp} alt="" /></div>}
+        ) : (
+          <div className="hero-art" aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, display: 'flex' }}>
+            <img src={hoodie} alt="" style={{ width: '50%', height: '100%', objectFit: 'cover' }} />
+            <img src={lamp} alt="" style={{ width: '50%', height: '100%', objectFit: 'cover' }} />
+            <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0) 60%)', zIndex: 1 }} />
+          </div>
+        )}
+        <div className="hero-copy" style={{ position: 'relative', zIndex: 2, maxWidth: '600px', color: '#fff' }}>
+          <span className="eyebrow" style={{ color: '#fff', opacity: 0.9 }}>{t('THE EVERYDAY SHOP')}</span>
+          <h1 style={{ fontSize: 'clamp(32px, 5vw, 48px)', lineHeight: 1.1, marginBottom: '16px', color: '#fff' }}>{t('Find something')}<br />{t('you\u2019ll love.')}</h1>
+          <p style={{ fontSize: '18px', color: 'rgba(255,255,255,0.9)', marginBottom: '24px' }}>{t('Thoughtful picks for your home, wardrobe, and everyday adventures.')}</p>
+          <button type="button" className="button button-yellow" onClick={() => document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' })}>
+            {t('Explore the collection')}
+          </button>
+        </div>
       </section>
       {videos.length > 0 && (
         <section className="catalog-section home-video-section" aria-label={t('Videos')}>
@@ -1878,7 +1939,7 @@ const viewUpload = async (upload) => {
                       </label>
                     </div>
                     <label className="field-label">{t('Product name')}<input value={product.name} onChange={(event) => setProduct(product.id, { name: event.target.value })} /></label>
-                    <label className="field-label">{t('Price')}<input type="number" min="0" step="0.01" value={product.price} onChange={(event) => setProduct(product.id, { price: Number(event.target.value) })} /></label>
+                    <label className="field-label price-field">{t('Price')}<input type="number" min="0" step="0.01" value={product.price} onChange={(event) => setProduct(product.id, { price: Number(event.target.value) })} /></label>
                     <label className="field-label">{t('Currency')}
                       <select value={product.currency || store?.defaultCurrency || 'USD'} onChange={(event) => setProduct(product.id, { currency: event.target.value })}>
                         <option value="USD">USD — Dollar</option>
@@ -2359,8 +2420,66 @@ const viewUpload = async (upload) => {
           </div>
         </div>
       </main>
-    )
+)
   }
+
+  const renderCart = () => (
+    <main className="page-content">
+      <div className="section-heading">
+        <div><span className="eyebrow">{t('YOUR CART')}</span><h1>{t('Cart')}</h1><p className="dashboard-email">{cartCount} item{cartCount === 1 ? '' : 's'}</p></div>
+        <button className="button button-outline" type="button" onClick={() => setView('home')}>{t('Continue shopping')}</button>
+      </div>
+      {cartItems.length ? (
+        <div className="cart-layout">
+          <section className="admin-panel">
+            <h2>{t('Cart items')}</h2>
+            {cartItems.map(({ product, quantity }) => (
+              <article className="cart-item" key={product.id}>
+                <div className="cart-item-image">
+                  {product.image ? <img src={product.image} alt={product.name} /> : <span className="photo-placeholder" aria-hidden="true">▣</span>}
+                </div>
+                <div className="cart-item-details">
+                  <h3>{product.name}</h3>
+                  <p className="product-price">{money(product.price, productCurrency(product))}</p>
+                  <div className="cart-item-quantity">
+                    <label className="field-label">{t('Qty')}
+                      <select value={quantity} onChange={(event) => {
+                        const newQty = Number(event.target.value)
+                        if (newQty < 1) {
+                          setCart((current) => current.filter((item) => item.id !== product.id))
+                        } else if (newQty <= 10) {
+                          setCart((current) => current.map((item) => item.id === product.id ? { ...item, quantity: newQty } : item))
+                        }
+                      }}>
+                        {[1,2,3,4,5,6,7,8,9,10].map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </label>
+                    <button className="text-button remove-button" type="button" onClick={() => setCart((current) => current.filter((item) => item.id !== product.id))}>{t('Remove')}</button>
+                  </div>
+                </div>
+                <strong className="cart-item-subtotal">{money(product.price * quantity, productCurrency(product))}</strong>
+              </article>
+            ))}
+          </section>
+          <aside className="summary-card">
+            <h2>{t('Summary')}</h2>
+            <p><span>{t('Subtotal')}</span><strong>{money(subtotal, summaryCurrency)}</strong></p>
+            <p><span>{t('Shipping')}</span><strong>{t('Calculated at checkout')}</strong></p>
+            <hr />
+            <p className="summary-total"><span>{t('Estimated total')}</span><strong>{money(subtotal, summaryCurrency)}</strong></p>
+            <button className="button button-yellow full-width" type="button" onClick={() => { setCheckoutIds(null); setView('checkout') }}>{t('Proceed to checkout')}</button>
+            <button className="button button-outline full-width" type="button" onClick={() => setView('home')}>{t('Continue shopping')}</button>
+          </aside>
+        </div>
+      ) : (
+        <div className="empty-state">
+          <h2>{t('Your cart is empty')}</h2>
+          <p>{t('Add some products to get started.')}</p>
+          <button className="button button-yellow" type="button" onClick={() => setView('home')}>{t('Start shopping')}</button>
+        </div>
+      )}
+    </main>
+  )
 
   const renderContent = () => {
     if (view.startsWith('auth:') || (view === 'dashboard' && !user && !token)) return (
@@ -2482,6 +2601,20 @@ const viewUpload = async (upload) => {
           {(store?.footer || []).map((item) => <div className="footer-box" key={item.id}><h3>{item.title}</h3>{item.url ? <p><a href={item.url} {...(item.url.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}>{item.text}</a></p> : <p>{item.text}</p>}</div>)}
         </div><div className="footer-bottom"><span>© {new Date().getFullYear()} {siteName}</span><span>{t('Made for everyday living.')}</span></div>
       </footer>
+      {viewedProductImage && (
+        <div className="product-image-viewer" role="dialog" aria-modal="true" aria-label={`${viewedProductImage.items[viewedProductImage.activeIndex].name} image`}>
+          <button className="product-image-viewer-backdrop" type="button" onClick={() => setViewedProductImage(null)} aria-label={t('Close image preview')} />
+          <button className="product-image-viewer-close" type="button" onClick={() => setViewedProductImage(null)} aria-label={t('Close')}>×</button>
+          {viewedProductImage.items.length > 1 && (
+            <>
+              <button className="product-image-viewer-nav product-image-viewer-prev" type="button" onClick={() => setViewedProductImage((current) => ({ ...current, activeIndex: (current.activeIndex - 1 + current.items.length) % current.items.length }))} aria-label={t('Previous photo')}>‹</button>
+              <button className="product-image-viewer-nav product-image-viewer-next" type="button" onClick={() => setViewedProductImage((current) => ({ ...current, activeIndex: (current.activeIndex + 1) % current.items.length }))} aria-label={t('Next photo')}>›</button>
+              <span className="product-image-viewer-count">{viewedProductImage.activeIndex + 1} / {viewedProductImage.items.length}</span>
+            </>
+          )}
+          <img src={viewedProductImage.items[viewedProductImage.activeIndex].src} alt={viewedProductImage.items[viewedProductImage.activeIndex].name} />
+        </div>
+      )}
       {agentEnabled && (
         <div className="agent-widget">
           {agentOpen && (
